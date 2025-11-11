@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Slope Visualizer with Raw & Simplified Fractions</title>
+  <style>
+    body {
+      font-family: "Comic Sans MS", sans-serif;
+      background-color: #eef5ff;
+      text-align: center;
+      padding: 20px;
+    }
+    h2 { color: #003366; }
+    input, select {
+      margin: 5px;
+      padding: 8px;
+      border-radius: 5px;
+      border: 1px solid #ccc;
+    }
+    #output {
+      margin-top: 15px;
+      font-weight: bold;
+      color: #003366;
+    }
+    canvas {
+      border: 1px solid #ccc;
+      margin-top: 20px;
+      background-color: #fff;
+      cursor: crosshair;
+    }
+  </style>
+</head>
+<body>
+  <h2>Slope Visualizer with Raw & Simplified Fractions</h2>
+  <p>Drag the red (A) and blue (B) points or enter coordinates:</p>
+  <input type="number" id="x1" placeholder="x₁">
+  <input type="number" id="y1" placeholder="y₁">
+  <input type="number" id="x2" placeholder="x₂">
+  <input type="number" id="y2" placeholder="y₂"><br>
+
+  <select id="formulaSelect">
+    <option value="slope">Slope Formula</option>
+    <option value="pointSlope">Point-Slope Formula</option>
+    <option value="slopeIntercept">Slope-Intercept Formula</option>
+  </select>
+
+  <select id="snapSelect">
+    <option value="1">Snap to Whole Numbers</option>
+    <option value="0.5">Snap to 0.5 Increments</option>
+  </select>
+
+  <div id="output"></div>
+  <canvas id="graph" width="500" height="500"></canvas>
+
+  <script>
+    const canvas = document.getElementById("graph");
+    const ctx = canvas.getContext("2d");
+    const scale = 20;
+    const originX = canvas.width / 2;
+    const originY = canvas.height / 2;
+
+    let points = { A: { x: -3, y: 2 }, B: { x: 4, y: -1 } };
+    let draggingPoint = null;
+    let animationFrame = null;
+
+    const x1Input = document.getElementById("x1");
+    const y1Input = document.getElementById("y1");
+    const x2Input = document.getElementById("x2");
+    const y2Input = document.getElementById("y2");
+    const formulaSelect = document.getElementById("formulaSelect");
+    const snapSelect = document.getElementById("snapSelect");
+
+    function toCanvasX(x) { return originX + x * scale; }
+    function toCanvasY(y) { return originY - y * scale; }
+    function toMathX(px) { return (px - originX) / scale; }
+    function toMathY(py) { return (originY - py) / scale; }
+
+    function drawGrid() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.strokeStyle = "#ccc";
+      ctx.lineWidth = 1;
+      for (let x = 0; x <= canvas.width; x += scale) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, canvas.height);
+        ctx.stroke();
+      }
+      for (let y = 0; y <= canvas.height; y += scale) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(canvas.width, y);
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.strokeStyle = "#000";
+      ctx.lineWidth = 2;
+      ctx.moveTo(originX, 0);
+      ctx.lineTo(originX, canvas.height);
+      ctx.moveTo(0, originY);
+      ctx.lineTo(canvas.width, originY);
+      ctx.stroke();
+    }
+
+    function drawPoints() {
+      ctx.font = "12px Comic Sans MS";
+      ctx.beginPath();
+      ctx.fillStyle = "red";
+      ctx.arc(toCanvasX(points.A.x), toCanvasY(points.A.y), 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillText(`A (${points.A.x},${points.A.y})`, toCanvasX(points.A.x) + 8, toCanvasY(points.A.y) - 8);
+
+      ctx.beginPath();
+      ctx.fillStyle = "blue";
+      ctx.arc(toCanvasX(points.B.x), toCanvasY(points.B.y), 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillText(`B (${points.B.x},${points.B.y})`, toCanvasX(points.B.x) + 8, toCanvasY(points.B.y) - 8);
+    }
+
+    function drawRiseRun(progress=1) {
+      const x1 = points.A.x, y1 = points.A.y;
+      const x2 = points.B.x, y2 = points.B.y;
+      const Δx = x2 - x1;
+      const Δy = y2 - y1;
+
+      ctx.strokeStyle = "orange";
+      ctx.setLineDash([5,5]);
+      ctx.lineWidth = 2;
+
+      const hx = x1 + Δx * Math.min(progress,1);
+      ctx.beginPath();
+      ctx.moveTo(toCanvasX(x1), toCanvasY(y1));
+      ctx.lineTo(toCanvasX(hx), toCanvasY(y1));
+      ctx.stroke();
+      ctx.fillStyle = "orange";
+      ctx.fillText(`Δx = ${Math.round(Δx*progress)}`, toCanvasX((x1+hx)/2)-10, toCanvasY(y1)+15);
+
+      const hy = y1 + Δy * progress;
+      ctx.beginPath();
+      ctx.moveTo(toCanvasX(x2), toCanvasY(y1));
+      ctx.lineTo(toCanvasX(x2), toCanvasY(hy));
+      ctx.stroke();
+      ctx.fillText(`Δy = ${Math.round(Δy*progress)}`, toCanvasX(x2)+5, toCanvasY((y1+hy)/2));
+
+      ctx.setLineDash([]);
+    }
+
+    function gcd(a,b){a=Math.abs(a);b=Math.abs(b);while(b){[a,b]=[b,a%b];} return a;}
+
+    function animateLine() {
+      let progress = 0;
+      cancelAnimationFrame(animationFrame);
+
+      function step() {
+        drawGrid();
+        drawPoints();
+        drawRiseRun(progress);
+
+        const x1 = points.A.x, y1 = points.A.y;
+        const x2 = points.B.x, y2 = points.B.y;
+
+        let color = "red";
+        const selected = formulaSelect.value;
+        if (selected==="slope") color="red";
+        else if(selected==="pointSlope") color="green";
+        else if(selected==="slopeIntercept") color="blue";
+
+        const currentX = x1 + (x2-x1)*progress;
+        const currentY = y1 + (y2-y1)*progress;
+
+        ctx.beginPath();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.moveTo(toCanvasX(x1), toCanvasY(y1));
+        ctx.lineTo(toCanvasX(currentX), toCanvasY(currentY));
+        ctx.stroke();
+
+        progress += 0.02;
+        if(progress<=1) animationFrame = requestAnimationFrame(step);
+      }
+      step();
+    }
+
+    function updateOutput() {
+      const x1 = points.A.x, y1 = points.A.y;
+      const x2 = points.B.x, y2 = points.B.y;
+
+      const Δx = x2 - x1, Δy = y2 - y1;
+      const slopeDecimal = Δy/Δx;
+      const divisor = gcd(Δy, Δx);
+      const simplifiedFrac = `${Δy/divisor}/${Δx/divisor}`;
+      const rawFrac = `${Δy}/${Δx}`;
+
+      let formulaText = "";
+      const selected = formulaSelect.value;
+
+      if(selected==="slope")
+        formulaText = `Slope Formula: m = ${rawFrac} = ${simplifiedFrac} ≈ ${slopeDecimal.toFixed(2)}`;
+      else if(selected==="pointSlope")
+        formulaText = `Point-Slope: y - ${y1} = (${simplifiedFrac})(x - ${x1}) ≈ (${slopeDecimal.toFixed(2)})(x - ${x1})`;
+      else if(selected==="slopeIntercept"){
+        const yInt = y1 - slopeDecimal*x1;
+        formulaText = `Slope-Intercept: y = (${simplifiedFrac})x + ${yInt.toFixed(2)} ≈ ${slopeDecimal.toFixed(2)}x + ${yInt.toFixed(2)}`;
+      }
+
+      document.getElementById("output").innerHTML = formulaText;
+
+      x1Input.value = points.A.x.toFixed(2);
+      y1Input.value = points.A.y.toFixed(2);
+      x2Input.value = points.B.x.toFixed(2);
+      y2Input.value = points.B.y.toFixed(2);
+    }
+
+    function snapToIncrement(value){
+      const increment = parseFloat(snapSelect.value);
+      return Math.round(value/increment)*increment;
+    }
+    function snapToGrid(point){ point.x=snapToIncrement(point.x); point.y=snapToIncrement(point.y); }
+    function updateAll(){ snapToGrid(points.A); snapToGrid(points.B); updateOutput(); animateLine(); }
+
+    canvas.addEventListener("mousedown",(e)=>{
+      const rect = canvas.getBoundingClientRect();
+      const mouseX = e.clientX-rect.left;
+      const mouseY = e.clientY-rect.top;
+      for(let key of ["A","B"]){
+        const px = toCanvasX(points[key].x);
+        const py = toCanvasY(points[key].y);
+        if(Math.hypot(px-mouseX,py-mouseY)<8){ draggingPoint=key; return; }
+      }
+    });
+
+    canvas.addEventListener("mousemove",(e)=>{
+      if(!draggingPoint) return;
+      const rect = canvas.getBoundingClientRect();
+      points[draggingPoint].x = toMathX(e.clientX-rect.left);
+      points[draggingPoint].y = toMathY(e.clientY-rect.top);
+      updateAll();
+    });
+
+    canvas.addEventListener("mouseup",()=>draggingPoint=null);
+    canvas.addEventListener("mouseleave",()=>draggingPoint=null);
+
+    x1Input.addEventListener("input",updateAll);
+    y1Input.addEventListener("input",updateAll);
+    x2Input.addEventListener("input",updateAll);
+    y2Input.addEventListener("input",updateAll);
+    formulaSelect.addEventListener("change",updateAll);
+    snapSelect.addEventListener("change",updateAll);
+
+    updateAll();
+  </script>
+</body>
+</html>
